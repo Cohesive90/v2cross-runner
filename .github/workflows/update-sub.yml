@@ -1,0 +1,120 @@
+name: update-sub
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-sub
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout runner
+        uses: actions/checkout@v4
+
+      - name: Setup SSH keys
+        env:
+          MAIN_KEY: ${{ secrets.MAIN_REPO_DEPLOY_KEY }}
+          DATA_KEY: ${{ secrets.DATA_REPO_DEPLOY_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$MAIN_KEY" > ~/.ssh/main_key
+          printf '%s\n' "$DATA_KEY" > ~/.ssh/data_key
+          chmod 600 ~/.ssh/main_key ~/.ssh/data_key
+          ssh-keyscan -H github.com >> ~/.ssh/known_hosts
+
+      - name: Clone private source
+        run: |
+          GIT_SSH_COMMAND="ssh -i ~/.ssh/main_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=no" \
+            git clone --depth 1 git@github.com:Cohesive90/-649499494.git /tmp/source
+
+      - name: Clone private data
+        run: |
+          GIT_SSH_COMMAND="ssh -i ~/.ssh/data_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=no" \
+            git clone --depth 1 --branch data git@github.com:Cohesive90/v2cross-sub-data.git /tmp/previous-data
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install cryptography pyyaml
+
+      - name: Download mihomo
+        run: |
+          curl -L -o /tmp/mihomo.gz https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-linux-amd64-compatible-v1.19.35.gz
+          gzip -d /tmp/mihomo.gz
+          chmod +x /tmp/mihomo
+
+      - name: Download subs-check
+        continue-on-error: true
+        run: |
+          curl -L -o /tmp/subs-check.tar.gz https://github.com/beck-8/subs-check/releases/download/v1.6.6/subs-check_Linux_x86_64.tar.gz
+          mkdir -p /tmp/subs-check
+          tar -xzf /tmp/subs-check.tar.gz -C /tmp/subs-check
+          chmod +x /tmp/subs-check/subs-check
+
+      - name: Fetch and merge all sources
+        working-directory: /tmp/source
+        env:
+          MIHOMO_BIN: /tmp/mihomo
+        run: python scripts/update.py
+
+      - name: Filter dead nodes
+        working-directory: /tmp/source
+        continue-on-error: true
+        run: python scripts/healthcheck.py /tmp/mihomo build/all.yaml build/share_links.json public/clash.yaml public/sub.txt
+
+      - name: Restore previous fast subscription
+        run: |
+          if [ -f /tmp/previous-data/clash-fast.yaml ]; then
+            cp /tmp/previous-data/clash-fast.yaml /tmp/source/public/clash-fast.yaml
+          fi
+
+      - name: Speed test (min 3 MB/s)
+        working-directory: /tmp/source
+        continue-on-error: true
+        env:
+          MIHOMO_BIN: /tmp/mihomo
+        run: python scripts/speedtest.py /tmp/subs-check/subs-check public/clash.yaml public/clash-fast.yaml
+
+      - name: Publish to private data repo
+        run: |
+          test -f /tmp/source/public/clash-fast.yaml
+          cd /tmp/previous-data
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp /tmp/source/public/clash.yaml /tmp/source/public/clash-fast.yaml /tmp/source/public/sub.txt .
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          source = json.loads(Path('/tmp/source/public/sources.json').read_text(encoding='utf-8'))
+          fast = json.loads(Path('/tmp/source/build/fast.json').read_text(encoding='utf-8'))
+          status = {
+              'updated': source.get('updated'),
+              'total_sources': source.get('total_sources'),
+              'ok_sources': source.get('ok_sources'),
+              'final_proxies': source.get('final_proxies'),
+              'fast_status': fast.get('status'),
+              'fast_proxies': fast.get('fast'),
+              'fast_min_speed_kbps': fast.get('min_speed_kbps'),
+              'fast_google_test_url': fast.get('google_test_url'),
+              'fast_youtube_test_url': fast.get('youtube_test_url'),
+              'fast_connectivity_mode': fast.get('connectivity_mode'),
+              'fast_google_pass': fast.get('google_pass'),
+              'fast_youtube_pass': fast.get('youtube_pass'),
+              'fast_checked_utc': fast.get('checked_utc'),
+          }
+          Path('status.json').write_text(json.dumps(status, ensure_ascii=False, indent=2), encoding='utf-8')
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Update subscription $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          GIT_SSH_COMMAND="ssh -i ~/.ssh/data_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=no" \
+            git push --force origin HEAD:data
