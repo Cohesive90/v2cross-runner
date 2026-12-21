@@ -167,10 +167,10 @@ jobs:
           # 1) 筛选失败
           if s.get("fast_status") != "ok":
               problems.append(f"筛选状态异常：{s.get('fast_status')}")
-          # 2) 节点数骤降（对比上一版，降幅 >= 30%）
+          # 2) 节点数骤降（对比上一版，降幅 >= 10%）
           cur_fast = s.get("fast_proxies") or 0
           prev_fast = prev.get("fast_proxies") or 0
-          if prev_fast and cur_fast < prev_fast * 0.7:
+          if prev_fast and cur_fast < prev_fast * 0.9:
               problems.append(f"节点数骤降：{prev_fast} → {cur_fast}")
           # 3) 来源成功率骤降（低于 50%）
           ok_sources = s.get("ok_sources") or 0
