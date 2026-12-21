@@ -24,7 +24,7 @@
 
 公开的 `encrypted` 分支只保存 Age 加密后的文件；没有 Age 私钥无法读取。
 
-订阅（单一，YouTube 连通 + 测速 >3 MB/s 筛选）：
+订阅（单一，YouTube 连通 + 测速 >10 MB/s 筛选）：
 
 ```text
 https://cdn.jsdelivr.net/gh/Cohesive90/v2cross-runner@encrypted/clash-fast.yaml.age

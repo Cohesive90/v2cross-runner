@@ -80,7 +80,7 @@ jobs:
             cp /tmp/previous-data/status.json /tmp/prev-status.json
           fi
 
-      - name: Speed test (min 3 MB/s)
+      - name: Speed test (min 10 MB/s)
         working-directory: /tmp/source
         continue-on-error: true
         env:
