@@ -142,69 +142,72 @@ jobs:
         run: |
           curl -sS "https://purge.jsdelivr.net/gh/Cohesive90/v2cross-runner@encrypted/clash-fast.yaml.age" || true
 
-      - name: Notify on anomalies (DingTalk Issue + Server酱)
+      - name: Notify every run via DingTalk (Issue -> Webhook)
         env:
-          SERVERCHAN_KEY: ${{ secrets.SERVERCHAN_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
         run: |
           python3 - <<'PY'
-          import json, os, urllib.parse, urllib.request
+          import json, os, urllib.request
           from pathlib import Path
 
-          key = os.environ.get("SERVERCHAN_KEY", "").strip()
           token = os.environ.get("GITHUB_TOKEN", "").strip()
           repo = os.environ.get("REPO", "")
           status_path = Path("/tmp/previous-data/status.json")
           prev_path = Path("/tmp/prev-status.json")
+          sources_path = Path("/tmp/source/public/sources.json")
 
-          if not status_path.exists():
-              print("status.json missing, skip notify")
-              raise SystemExit(0)
-
-          s = json.loads(status_path.read_text(encoding="utf-8"))
+          s = json.loads(status_path.read_text(encoding="utf-8")) if status_path.exists() else {}
           prev = json.loads(prev_path.read_text(encoding="utf-8")) if prev_path.exists() else {}
-
-          problems = []
-          # 1) 筛选失败
-          if s.get("fast_status") != "ok":
-              problems.append(f"筛选状态异常：{s.get('fast_status')}")
-          # 2) 节点数骤降（对比上一版，降幅 >= 10%）
-          cur_fast = s.get("fast_proxies") or 0
-          prev_fast = prev.get("fast_proxies") or 0
-          if prev_fast and cur_fast < prev_fast * 0.9:
-              problems.append(f"节点数骤降：{prev_fast} → {cur_fast}")
-          # 3) 来源成功率骤降（低于 50%）
-          ok_sources = s.get("ok_sources") or 0
-          total_sources = s.get("total_sources") or 0
-          if total_sources and ok_sources / total_sources < 0.5:
-              problems.append(f"来源成功率过低：{ok_sources}/{total_sources}")
-
-          if not problems:
-              print("All normal, no notification (anomaly-only mode).")
-              raise SystemExit(0)
+          src = json.loads(sources_path.read_text(encoding="utf-8")) if sources_path.exists() else {}
 
           updated = s.get("updated") or s.get("fast_checked_utc") or "未知"
-          title = "订阅异常告警：" + problems[0]
-          desp = "\n".join([
-              "## ⚠️ 订阅更新异常",
+          ok_sources = s.get("ok_sources", src.get("ok_sources", "?"))
+          total_sources = s.get("total_sources", src.get("total_sources", "?"))
+          cur_fast = s.get("fast_proxies") or 0
+          prev_fast = prev.get("fast_proxies") or 0
+
+          # 异常判定（用于标题与告警段，但不再据此静默）
+          problems = []
+          if status_path.exists() and s.get("fast_status") != "ok":
+              problems.append(f"筛选状态异常：{s.get('fast_status')}")
+          if prev_fast and cur_fast < prev_fast * 0.9:
+              problems.append(f"节点数骤降：{prev_fast} → {cur_fast}")
+          if total_sources and total_sources != "?" and ok_sources / total_sources < 0.5:
+              problems.append(f"来源成功率过低：{ok_sources}/{total_sources}")
+
+          is_error = not status_path.exists() or bool(problems)
+          emoji = "⚠️" if is_error else "✅"
+          state = "异常" if is_error else "正常"
+          title = f"{emoji} 订阅更新{state}：{cur_fast} 个节点（{updated}）"
+
+          lines = [
+              f"## {emoji} 订阅更新{state}",
               "",
-              "**触发原因：**",
-              *[f"- {p}" for p in problems],
-              "",
-              "**当前状态：**",
-              f"- 更新时间：{updated}",
-              f"- 来源：{ok_sources}/{total_sources} 成功",
-              f"- 筛选后保留：{cur_fast} 个节点",
+              "**节点统计：**",
+              f"- 来源成功：{ok_sources}/{total_sources}",
+              f"- 抓取解析：{src.get('parsed_total', '?')} 个",
+              f"- 去重后：{src.get('unique_before_validation', '?')} 个",
+              f"- 校验剔除：{src.get('validation_removed', '?')} 个",
+              f"- 合并去重后：{src.get('merged_proxies', '?')} 个",
+              f"- 筛选后保留：{cur_fast} 个",
               f"- 最低速度：{s.get('fast_min_speed_kbps', '?')} kB/s",
+              f"- YouTube 通过：{s.get('fast_youtube_pass', '?')} 个",
+              f"- 连通模式：{s.get('fast_connectivity_mode', '?')}",
+              f"- 更新时间：{updated}",
+          ]
+          if problems:
+              lines += ["", "**触发原因：**", *[f"- {p}" for p in problems]]
+          if not status_path.exists():
+              lines += ["", "**错误：** 未生成 status.json，请检查工作流日志。"]
+          lines += [
               "",
               "订阅：https://cdn.jsdelivr.net/gh/Cohesive90/v2cross-runner@encrypted/clash-fast.yaml.age",
-          ])
+          ]
+          body = "\n".join(lines)
 
-          # 通道 1：钉钉（通过创建 Issue 触发 GitHub Webhook → 钉钉 GitHub 机器人）
           if token and repo:
-              issue_title = title + f"（{updated}）"
-              payload = json.dumps({"title": issue_title, "body": desp}).encode("utf-8")
+              payload = json.dumps({"title": title, "body": body}).encode("utf-8")
               req = urllib.request.Request(
                   f"https://api.github.com/repos/{repo}/issues",
                   data=payload,
@@ -217,25 +220,9 @@ jobs:
               )
               try:
                   with urllib.request.urlopen(req, timeout=20) as resp:
-                      print("DingTalk(Issue) notify:", resp.status)
+                      print("DingTalk notify (Issue created):", resp.status)
               except Exception as exc:  # noqa: BLE001
-                  print(f"DingTalk(Issue) notify error: {exc}")
+                  print(f"DingTalk notify error: {exc}")
           else:
               print("GITHUB_TOKEN/REPO missing, skip DingTalk notify")
-
-          # 通道 2：Server酱（微信）
-          if key:
-              data = urllib.parse.urlencode({"title": title, "desp": desp}).encode()
-              req = urllib.request.Request(
-                  f"https://sctapi.ftqq.com/{key}.send",
-                  data=data,
-                  headers={"Content-Type": "application/x-www-form-urlencoded"},
-              )
-              try:
-                  with urllib.request.urlopen(req, timeout=20) as resp:
-                      print("Server酱 notify:", resp.read().decode())
-              except Exception as exc:  # noqa: BLE001
-                  print(f"Server酱 notify error: {exc}")
-          else:
-              print("SERVERCHAN_KEY not set, skip Server酱 notify")
           PY
