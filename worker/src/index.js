@@ -1,4 +1,4 @@
-const FILES = new Set(["clash.yaml", "clash-fast.yaml", "sub.txt", "status.json"]);
+const FILES = new Set(["clash-fast.yaml", "status.json"]);
 
 export default {
   async fetch(request, env) {

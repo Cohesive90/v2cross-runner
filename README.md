@@ -24,22 +24,10 @@
 
 公开的 `encrypted` 分支只保存 Age 加密后的文件；没有 Age 私钥无法读取。
 
-主订阅：
-
-```text
-https://cdn.jsdelivr.net/gh/Cohesive90/v2cross-runner@encrypted/clash.yaml.age
-```
-
-测速订阅：
+订阅（单一，YouTube 连通 + 测速 >3 MB/s 筛选）：
 
 ```text
 https://cdn.jsdelivr.net/gh/Cohesive90/v2cross-runner@encrypted/clash-fast.yaml.age
-```
-
-分享链接：
-
-```text
-https://cdn.jsdelivr.net/gh/Cohesive90/v2cross-runner@encrypted/sub.txt.age
 ```
 
 在 FlClash 配置页的“Age 私钥”栏填入 `AGE-SECRET-KEY-...` 私钥即可解密。
