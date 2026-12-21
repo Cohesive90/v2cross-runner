@@ -19,3 +19,28 @@
 
 - `update-sub.yml`：生成并更新私有数据仓库的 `data` 分支
 - `deploy-worker.yml`：部署 Cloudflare Worker，并设置 Worker 的 `GITHUB_TOKEN`、`SECRET_PATH`
+
+## Age 加密订阅（推荐，无需域名）
+
+公开的 `subscriptions` 分支只保存 Age 加密后的文件；没有 Age 私钥无法读取。
+
+主订阅：
+
+```text
+https://cdn.jsdelivr.net/gh/Cohesive90/v2cross-runner@subscriptions/clash.yaml.age
+```
+
+测速订阅：
+
+```text
+https://cdn.jsdelivr.net/gh/Cohesive90/v2cross-runner@subscriptions/clash-fast.yaml.age
+```
+
+分享链接：
+
+```text
+https://cdn.jsdelivr.net/gh/Cohesive90/v2cross-runner@subscriptions/sub.txt.age
+```
+
+在 FlClash 配置页的“Age 私钥”栏填入 `AGE-SECRET-KEY-...` 私钥即可解密。
+

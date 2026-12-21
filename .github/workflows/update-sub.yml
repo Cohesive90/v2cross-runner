@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: update-sub
@@ -30,6 +30,9 @@ jobs:
           printf '%s\n' "$DATA_KEY" > ~/.ssh/data_key
           chmod 600 ~/.ssh/main_key ~/.ssh/data_key
           ssh-keyscan -H github.com >> ~/.ssh/known_hosts
+
+      - name: Install age
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq age
 
       - name: Clone private source
         run: |
@@ -120,3 +123,21 @@ jobs:
           git commit -q -m "Update subscription $(date -u +%Y-%m-%dT%H:%M:%SZ)"
           GIT_SSH_COMMAND="ssh -i ~/.ssh/data_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=no" \
             git push --force origin HEAD:data
+
+      - name: Publish encrypted subscriptions
+        env:
+          AGE_PUBLIC_KEY: ${{ secrets.AGE_PUBLIC_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          test -f /tmp/source/public/clash-fast.yaml
+          rm -rf /tmp/subscriptions && mkdir -p /tmp/subscriptions
+          age -r "$AGE_PUBLIC_KEY" -o /tmp/subscriptions/clash.yaml.age /tmp/source/public/clash.yaml
+          age -r "$AGE_PUBLIC_KEY" -o /tmp/subscriptions/clash-fast.yaml.age /tmp/source/public/clash-fast.yaml
+          age -r "$AGE_PUBLIC_KEY" -o /tmp/subscriptions/sub.txt.age /tmp/source/public/sub.txt
+          cd /tmp/subscriptions
+          git init -q
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Update encrypted subscriptions $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git push --force "https://x-access-token:${GITHUB_TOKEN}@github.com/Cohesive90/v2cross-runner.git" HEAD:refs/heads/subscriptions
