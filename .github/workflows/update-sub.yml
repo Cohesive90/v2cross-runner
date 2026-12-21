@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: write
-  issues: write
 
 concurrency:
   group: update-sub
@@ -148,115 +147,7 @@ jobs:
         run: |
           curl -sS "https://purge.jsdelivr.net/gh/Cohesive90/v2cross-runner@encrypted/clash-fast.yaml.age" || true
 
-      - name: Notify every run via DingTalk (Issue -> Webhook)
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          EVENT_NAME: ${{ github.event_name }}
-          ACTOR: ${{ github.actor }}
+      - name: Notification disabled
         run: |
-          python3 - <<'PY'
-          import json, os, urllib.request
-          from datetime import datetime, timezone, timedelta
-          from pathlib import Path
-
-          def _fmt_bj(ts: str) -> str:
-              """把 ISO/UTC 时间转成北京时间（UTC+8）；解析失败原样返回。"""
-              if not ts or ts == "未知":
-                  return "未知"
-              raw = str(ts).replace("Z", "+00:00")
-              try:
-                  dt = datetime.fromisoformat(raw)
-                  if dt.tzinfo is None:
-                      dt = dt.replace(tzinfo=timezone.utc)
-                  bj = dt.astimezone(timezone(timedelta(hours=8)))
-                  return bj.strftime("%Y-%m-%d %H:%M:%S") + "（北京时间）"
-              except Exception:
-                  return str(ts)
-
-          token = os.environ.get("GITHUB_TOKEN", "").strip()
-          repo = os.environ.get("REPO", "")
-          event_name = os.environ.get("EVENT_NAME", "").strip()
-          actor = os.environ.get("ACTOR", "").strip() or "未知"
-          is_manual = event_name == "workflow_dispatch"
-          status_path = Path("/tmp/previous-data/status.json")
-          prev_path = Path("/tmp/prev-status.json")
-          sources_path = Path("/tmp/source/public/sources.json")
-
-          s = json.loads(status_path.read_text(encoding="utf-8")) if status_path.exists() else {}
-          prev = json.loads(prev_path.read_text(encoding="utf-8")) if prev_path.exists() else {}
-          src = json.loads(sources_path.read_text(encoding="utf-8")) if sources_path.exists() else {}
-
-          updated = s.get("updated") or s.get("fast_checked_utc") or "未知"
-          updated_bj = _fmt_bj(updated)
-          now_bj = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
-          ok_sources = s.get("ok_sources", src.get("ok_sources", "?"))
-          total_sources = s.get("total_sources", src.get("total_sources", "?"))
-          cur_fast = s.get("fast_proxies") or 0
-          prev_fast = prev.get("fast_proxies") or 0
-
-          # 异常判定（用于标题与告警段，但不再据此静默）
-          problems = []
-          if status_path.exists() and s.get("fast_status") != "ok":
-              problems.append(f"筛选状态异常：{s.get('fast_status')}")
-          if prev_fast and cur_fast < prev_fast * 0.9:
-              problems.append(f"节点数骤降：{prev_fast} → {cur_fast}")
-          if total_sources and total_sources != "?" and ok_sources / total_sources < 0.5:
-              problems.append(f"来源成功率过低：{ok_sources}/{total_sources}")
-
-          is_error = not status_path.exists() or bool(problems)
-          emoji = "⚠️" if is_error else "✅"
-          state = "异常" if is_error else "正常"
-          trigger = "🖱️ 手动触发" if is_manual else "⏰ 定时触发"
-          trigger_by = f"（@{actor}）" if is_manual else ""
-          title = f"{trigger} · {emoji} 订阅更新{state}：{cur_fast} 个节点（{updated_bj}）"
-
-          lines = [
-              f"## {trigger} · {emoji} 订阅更新{state}{trigger_by}",
-              "",
-              f"- 触发方式：{trigger}{trigger_by}",
-              f"- 通知时间：{now_bj}",
-              "",
-              "**节点统计：**",
-              f"- 来源成功：{ok_sources}/{total_sources}",
-              f"- 抓取解析：{src.get('parsed_total', '?')} 个",
-              f"- 上一轮存活并入：{src.get('previous_alive_merged', '?')} 个（基线 {src.get('previous_alive_baseline', '?')}）",
-              f"- 去重后：{src.get('unique_before_validation', '?')} 个",
-              f"- 校验剔除：{src.get('validation_removed', '?')} 个",
-              f"- 合并去重后：{src.get('merged_proxies', '?')} 个",
-              f"- 存活探测后保留：{cur_fast} 个",
-              f"- 解锁检测：{s.get('fast_required_platforms', '?')}",
-              f"- 检测模式：{s.get('fast_connectivity_mode', '?')}",
-              f"- 速度门槛：{s.get('fast_speed_filter', '?')}",
-              f"- 更新时间：{updated_bj}",
-          ]
-          if problems:
-              lines += ["", "**触发原因：**", *[f"- {p}" for p in problems]]
-          if not status_path.exists():
-              lines += ["", "**错误：** 未生成 status.json，请检查工作流日志。"]
-          lines += [
-              "",
-              "订阅：https://cdn.jsdelivr.net/gh/Cohesive90/v2cross-runner@encrypted/clash-fast.yaml.age",
-          ]
-          body = "\n".join(lines)
-
-          if token and repo:
-              payload = json.dumps({"title": title, "body": body}).encode("utf-8")
-              req = urllib.request.Request(
-                  f"https://api.github.com/repos/{repo}/issues",
-                  data=payload,
-                  headers={
-                      "Authorization": f"Bearer {token}",
-                      "Accept": "application/vnd.github+json",
-                      "Content-Type": "application/json",
-                  },
-                  method="POST",
-              )
-              try:
-                  with urllib.request.urlopen(req, timeout=20) as resp:
-                      print("DingTalk notify (Issue created):", resp.status)
-              except Exception as exc:  # noqa: BLE001
-                  print(f"DingTalk notify error: {exc}")
-          else:
-              print("GITHUB_TOKEN/REPO missing, skip DingTalk notify")
-          PY
+          # 已关闭 Issue/邮件通知：正常与异常都不再创建 Issue，也不发邮件。
+          echo "Notification disabled: no Issue created, no email sent."
