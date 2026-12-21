@@ -34,3 +34,16 @@ jobs:
         run: |
           printf '%s' "${{ secrets.DATA_REPO_READ_TOKEN }}" | wrangler secret put GITHUB_TOKEN
           printf '%s' "${{ secrets.SECRET_PATH }}" | wrangler secret put SECRET_PATH
+
+      - name: Verify Worker
+        env:
+          SECRET_PATH: ${{ secrets.SECRET_PATH }}
+        run: |
+          for i in 1 2 3 4 5; do
+            if curl -fsS "https://v2cross-sub.1142295746.workers.dev/${SECRET_PATH}/status.json" -o /tmp/worker-status.json; then
+              head -c 500 /tmp/worker-status.json
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
