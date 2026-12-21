@@ -71,11 +71,6 @@ jobs:
           MIHOMO_BIN: /tmp/mihomo
         run: python scripts/update.py
 
-      - name: Filter dead nodes
-        working-directory: /tmp/source
-        continue-on-error: true
-        run: python scripts/healthcheck.py /tmp/mihomo build/all.yaml build/share_links.json public/clash.yaml public/sub.txt
-
       - name: Restore previous fast subscription
         run: |
           if [ -f /tmp/previous-data/clash-fast.yaml ]; then
@@ -87,14 +82,14 @@ jobs:
         continue-on-error: true
         env:
           MIHOMO_BIN: /tmp/mihomo
-        run: python scripts/speedtest.py /tmp/subs-check/subs-check public/clash.yaml public/clash-fast.yaml
+        run: python scripts/speedtest.py /tmp/subs-check/subs-check build/all.yaml public/clash-fast.yaml
 
       - name: Publish to private data repo
         run: |
           test -f /tmp/source/public/clash-fast.yaml
           cd /tmp/previous-data
           find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
-          cp /tmp/source/public/clash.yaml /tmp/source/public/clash-fast.yaml /tmp/source/public/sub.txt .
+          cp /tmp/source/public/clash-fast.yaml .
           python3 - <<'PY'
           import json
           from pathlib import Path
@@ -108,10 +103,8 @@ jobs:
               'fast_status': fast.get('status'),
               'fast_proxies': fast.get('fast'),
               'fast_min_speed_kbps': fast.get('min_speed_kbps'),
-              'fast_google_test_url': fast.get('google_test_url'),
               'fast_youtube_test_url': fast.get('youtube_test_url'),
               'fast_connectivity_mode': fast.get('connectivity_mode'),
-              'fast_google_pass': fast.get('google_pass'),
               'fast_youtube_pass': fast.get('youtube_pass'),
               'fast_checked_utc': fast.get('checked_utc'),
           }
@@ -131,9 +124,7 @@ jobs:
         run: |
           test -f /tmp/source/public/clash-fast.yaml
           rm -rf /tmp/subscriptions && mkdir -p /tmp/subscriptions
-          age -a -r "$AGE_PUBLIC_KEY" -o /tmp/subscriptions/clash.yaml.age /tmp/source/public/clash.yaml
           age -a -r "$AGE_PUBLIC_KEY" -o /tmp/subscriptions/clash-fast.yaml.age /tmp/source/public/clash-fast.yaml
-          age -a -r "$AGE_PUBLIC_KEY" -o /tmp/subscriptions/sub.txt.age /tmp/source/public/sub.txt
           cd /tmp/subscriptions
           git init -q
           git config user.name "github-actions[bot]"
@@ -145,6 +136,4 @@ jobs:
       - name: Purge encrypted subscription cache
         continue-on-error: true
         run: |
-          curl -sS "https://purge.jsdelivr.net/gh/Cohesive90/v2cross-runner@encrypted/clash.yaml.age" || true
           curl -sS "https://purge.jsdelivr.net/gh/Cohesive90/v2cross-runner@encrypted/clash-fast.yaml.age" || true
-          curl -sS "https://purge.jsdelivr.net/gh/Cohesive90/v2cross-runner@encrypted/sub.txt.age" || true
