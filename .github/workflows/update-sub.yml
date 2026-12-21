@@ -84,7 +84,7 @@ jobs:
           MIHOMO_BIN: /tmp/mihomo
         run: python scripts/update.py
 
-      - name: Dual unlock check (YouTube + Gemini, no speed gate)
+      - name: Alive-only check (204 connectivity, no unlock/speed gate)
         working-directory: /tmp/source
         continue-on-error: true
         env:
@@ -206,8 +206,8 @@ jobs:
               f"- 去重后：{src.get('unique_before_validation', '?')} 个",
               f"- 校验剔除：{src.get('validation_removed', '?')} 个",
               f"- 合并去重后：{src.get('merged_proxies', '?')} 个",
-              f"- 双解锁后保留：{cur_fast} 个",
-              f"- 解锁平台：{s.get('fast_required_platforms', '?')}",
+              f"- 存活探测后保留：{cur_fast} 个",
+              f"- 解锁检测：{s.get('fast_required_platforms', '?')}",
               f"- 检测模式：{s.get('fast_connectivity_mode', '?')}",
               f"- 速度门槛：{s.get('fast_speed_filter', '?')}",
               f"- 更新时间：{updated}",
