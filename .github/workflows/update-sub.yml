@@ -131,9 +131,9 @@ jobs:
         run: |
           test -f /tmp/source/public/clash-fast.yaml
           rm -rf /tmp/subscriptions && mkdir -p /tmp/subscriptions
-          age -r "$AGE_PUBLIC_KEY" -o /tmp/subscriptions/clash.yaml.age /tmp/source/public/clash.yaml
-          age -r "$AGE_PUBLIC_KEY" -o /tmp/subscriptions/clash-fast.yaml.age /tmp/source/public/clash-fast.yaml
-          age -r "$AGE_PUBLIC_KEY" -o /tmp/subscriptions/sub.txt.age /tmp/source/public/sub.txt
+          age -a -r "$AGE_PUBLIC_KEY" -o /tmp/subscriptions/clash.yaml.age /tmp/source/public/clash.yaml
+          age -a -r "$AGE_PUBLIC_KEY" -o /tmp/subscriptions/clash-fast.yaml.age /tmp/source/public/clash-fast.yaml
+          age -a -r "$AGE_PUBLIC_KEY" -o /tmp/subscriptions/sub.txt.age /tmp/source/public/sub.txt
           cd /tmp/subscriptions
           git init -q
           git config user.name "github-actions[bot]"
