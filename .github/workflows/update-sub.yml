@@ -2,7 +2,7 @@ name: update-sub
 
 on:
   schedule:
-    - cron: "17 */2 * * *"
+    - cron: "17 */6 * * *"
   workflow_dispatch:
 
 permissions:
@@ -76,6 +76,11 @@ jobs:
           if [ -f /tmp/previous-data/status.json ]; then
             cp /tmp/previous-data/status.json /tmp/prev-status.json
           fi
+          # 上一轮来源健康账本：update.py 读取后跨轮累计连续失败/0 节点轮数
+          mkdir -p /tmp/source/build
+          if [ -f /tmp/previous-data/source-health.json ]; then
+            cp /tmp/previous-data/source-health.json /tmp/source/build/source-health.json
+          fi
 
       - name: Fetch and merge all sources
         working-directory: /tmp/source
@@ -96,11 +101,17 @@ jobs:
           cd /tmp/previous-data
           find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
           cp /tmp/source/public/clash-fast.yaml .
+          # 持久化本轮来源健康账本，供下一轮跨轮累计失败轮数
+          if [ -f /tmp/source/build/source-health.json ]; then
+            cp /tmp/source/build/source-health.json ./source-health.json
+          fi
           python3 - <<'PY'
           import json
           from pathlib import Path
           source = json.loads(Path('/tmp/source/public/sources.json').read_text(encoding='utf-8'))
           fast = json.loads(Path('/tmp/source/build/fast.json').read_text(encoding='utf-8'))
+          health_path = Path('source-health.json')
+          degraded = json.loads(health_path.read_text(encoding='utf-8')).get('degraded_sources', []) if health_path.exists() else []
           status = {
               'updated': source.get('updated'),
               'total_sources': source.get('total_sources'),
@@ -108,6 +119,7 @@ jobs:
               'final_proxies': source.get('final_proxies'),
               'previous_alive_baseline': source.get('previous_alive_baseline'),
               'previous_alive_merged': source.get('previous_alive_merged'),
+              'degraded_sources': degraded,
               'fast_status': fast.get('status'),
               'fast_proxies': fast.get('fast'),
               'fast_alive_test_url': fast.get('alive_test_url'),
