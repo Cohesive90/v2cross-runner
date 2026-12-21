@@ -76,6 +76,9 @@ jobs:
           if [ -f /tmp/previous-data/clash-fast.yaml ]; then
             cp /tmp/previous-data/clash-fast.yaml /tmp/source/public/clash-fast.yaml
           fi
+          if [ -f /tmp/previous-data/status.json ]; then
+            cp /tmp/previous-data/status.json /tmp/prev-status.json
+          fi
 
       - name: Speed test (min 3 MB/s)
         working-directory: /tmp/source
@@ -138,53 +141,70 @@ jobs:
         run: |
           curl -sS "https://purge.jsdelivr.net/gh/Cohesive90/v2cross-runner@encrypted/clash-fast.yaml.age" || true
 
-      - name: Notify via PushPlus
+      - name: Notify via Server酱 (anomalies only)
         env:
-          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+          SERVERCHAN_KEY: ${{ secrets.SERVERCHAN_KEY }}
         run: |
           python3 - <<'PY'
-          import json, os, urllib.request
+          import json, os, urllib.parse, urllib.request
           from pathlib import Path
 
-          token = os.environ.get("PUSHPLUS_TOKEN", "").strip()
+          key = os.environ.get("SERVERCHAN_KEY", "").strip()
           status_path = Path("/tmp/previous-data/status.json")
+          prev_path = Path("/tmp/prev-status.json")
 
-          if not token:
-              print("PUSHPLUS_TOKEN not set, skip notify")
+          if not key:
+              print("SERVERCHAN_KEY not set, skip notify")
+              raise SystemExit(0)
+          if not status_path.exists():
+              print("status.json missing, skip notify")
               raise SystemExit(0)
 
-          if not status_path.exists():
-              title = "订阅更新失败：未生成 status.json"
-              content = "工作流已结束，但未找到 status.json，请检查 Actions 日志。"
-          else:
-              s = json.loads(status_path.read_text(encoding="utf-8"))
-              updated = s.get("updated") or s.get("fast_checked_utc") or "未知"
-              title = f"订阅更新完成：{s.get('fast_proxies', 0)} 个节点"
-              content = "\n".join([
-                  "## 订阅更新统计",
-                  "",
-                  f"- 更新时间：{updated}",
-                  f"- 来源：{s.get('ok_sources', '?')}/{s.get('total_sources', '?')} 成功",
-                  f"- 合并去重后：{s.get('final_proxies', '?')} 个节点",
-                  f"- 测速后保留：{s.get('fast_proxies', '?')} 个节点",
-                  f"- 最低速度：{s.get('fast_min_speed_kbps', '?')} kB/s",
-                  f"- 连通模式：{s.get('fast_connectivity_mode', '?')}",
-                  f"- YouTube 通过：{s.get('fast_youtube_pass', '?')} 个",
-                  "",
-                  "订阅：https://cdn.jsdelivr.net/gh/Cohesive90/v2cross-runner@encrypted/clash-fast.yaml.age",
-              ])
+          s = json.loads(status_path.read_text(encoding="utf-8"))
+          prev = json.loads(prev_path.read_text(encoding="utf-8")) if prev_path.exists() else {}
 
-          payload = json.dumps({
-              "token": token,
-              "title": title,
-              "content": content,
-              "template": "markdown",
-              "channel": "wechat",
-          }).encode("utf-8")
+          problems = []
+          # 1) 筛选失败
+          if s.get("fast_status") != "ok":
+              problems.append(f"筛选状态异常：{s.get('fast_status')}")
+          # 2) 节点数骤降（对比上一版，降幅 >= 30%）
+          cur_fast = s.get("fast_proxies") or 0
+          prev_fast = prev.get("fast_proxies") or 0
+          if prev_fast and cur_fast < prev_fast * 0.7:
+              problems.append(f"节点数骤降：{prev_fast} → {cur_fast}")
+          # 3) 来源成功率骤降（低于 50%）
+          ok_sources = s.get("ok_sources") or 0
+          total_sources = s.get("total_sources") or 0
+          if total_sources and ok_sources / total_sources < 0.5:
+              problems.append(f"来源成功率过低：{ok_sources}/{total_sources}")
+
+          if not problems:
+              print("All normal, no notification (anomaly-only mode).")
+              raise SystemExit(0)
+
+          updated = s.get("updated") or s.get("fast_checked_utc") or "未知"
+          title = "订阅异常告警：" + problems[0]
+          desp = "\n".join([
+              "## ⚠️ 订阅更新异常",
+              "",
+              "**触发原因：**",
+              *[f"- {p}" for p in problems],
+              "",
+              "**当前状态：**",
+              f"- 更新时间：{updated}",
+              f"- 来源：{ok_sources}/{total_sources} 成功",
+              f"- 合并去重后：{s.get('final_proxies', '?')} 个节点",
+              f"- 筛选后保留：{cur_fast} 个节点",
+              f"- 最低速度：{s.get('fast_min_speed_kbps', '?')} kB/s",
+              "",
+              "订阅：https://cdn.jsdelivr.net/gh/Cohesive90/v2cross-runner@encrypted/clash-fast.yaml.age",
+          ])
+
+          data = urllib.parse.urlencode({"title": title, "desp": desp}).encode()
           req = urllib.request.Request(
-              "https://www.pushplus.plus/send",
-              data=payload,
-              headers={"Content-Type": "application/json"},
+              f"https://sctapi.ftqq.com/{key}.send",
+              data=data,
+              headers={"Content-Type": "application/x-www-form-urlencoded"},
           )
           try:
               with urllib.request.urlopen(req, timeout=20) as resp:
