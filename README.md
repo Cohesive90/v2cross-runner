@@ -27,19 +27,19 @@
 主订阅：
 
 ```text
-https://cdn.jsdelivr.net/gh/Cohesive90/v2cross-runner@subscriptions/clash.yaml.age
+https://cdn.jsdelivr.net/gh/Cohesive90/v2cross-runner@encrypted/clash.yaml.age
 ```
 
 测速订阅：
 
 ```text
-https://cdn.jsdelivr.net/gh/Cohesive90/v2cross-runner@subscriptions/clash-fast.yaml.age
+https://cdn.jsdelivr.net/gh/Cohesive90/v2cross-runner@encrypted/clash-fast.yaml.age
 ```
 
 分享链接：
 
 ```text
-https://cdn.jsdelivr.net/gh/Cohesive90/v2cross-runner@subscriptions/sub.txt.age
+https://cdn.jsdelivr.net/gh/Cohesive90/v2cross-runner@encrypted/sub.txt.age
 ```
 
 在 FlClash 配置页的“Age 私钥”栏填入 `AGE-SECRET-KEY-...` 私钥即可解密。
