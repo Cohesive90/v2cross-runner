@@ -11,7 +11,8 @@ permissions:
 
 concurrency:
   group: update-sub
-  cancel-in-progress: false
+  # 手动触发时取消正在运行的同组 run 并立即开始；定时触发则排队等待
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
 
 jobs:
   build:
