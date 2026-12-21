@@ -157,7 +157,22 @@ jobs:
         run: |
           python3 - <<'PY'
           import json, os, urllib.request
+          from datetime import datetime, timezone, timedelta
           from pathlib import Path
+
+          def _fmt_bj(ts: str) -> str:
+              """把 ISO/UTC 时间转成北京时间（UTC+8）；解析失败原样返回。"""
+              if not ts or ts == "未知":
+                  return "未知"
+              raw = str(ts).replace("Z", "+00:00")
+              try:
+                  dt = datetime.fromisoformat(raw)
+                  if dt.tzinfo is None:
+                      dt = dt.replace(tzinfo=timezone.utc)
+                  bj = dt.astimezone(timezone(timedelta(hours=8)))
+                  return bj.strftime("%Y-%m-%d %H:%M:%S") + "（北京时间）"
+              except Exception:
+                  return str(ts)
 
           token = os.environ.get("GITHUB_TOKEN", "").strip()
           repo = os.environ.get("REPO", "")
@@ -173,6 +188,8 @@ jobs:
           src = json.loads(sources_path.read_text(encoding="utf-8")) if sources_path.exists() else {}
 
           updated = s.get("updated") or s.get("fast_checked_utc") or "未知"
+          updated_bj = _fmt_bj(updated)
+          now_bj = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
           ok_sources = s.get("ok_sources", src.get("ok_sources", "?"))
           total_sources = s.get("total_sources", src.get("total_sources", "?"))
           cur_fast = s.get("fast_proxies") or 0
@@ -192,12 +209,13 @@ jobs:
           state = "异常" if is_error else "正常"
           trigger = "🖱️ 手动触发" if is_manual else "⏰ 定时触发"
           trigger_by = f"（@{actor}）" if is_manual else ""
-          title = f"{trigger} · {emoji} 订阅更新{state}：{cur_fast} 个节点（{updated}）"
+          title = f"{trigger} · {emoji} 订阅更新{state}：{cur_fast} 个节点（{updated_bj}）"
 
           lines = [
               f"## {trigger} · {emoji} 订阅更新{state}{trigger_by}",
               "",
               f"- 触发方式：{trigger}{trigger_by}",
+              f"- 通知时间：{now_bj}",
               "",
               "**节点统计：**",
               f"- 来源成功：{ok_sources}/{total_sources}",
@@ -210,7 +228,7 @@ jobs:
               f"- 解锁检测：{s.get('fast_required_platforms', '?')}",
               f"- 检测模式：{s.get('fast_connectivity_mode', '?')}",
               f"- 速度门槛：{s.get('fast_speed_filter', '?')}",
-              f"- 更新时间：{updated}",
+              f"- 更新时间：{updated_bj}",
           ]
           if problems:
               lines += ["", "**触发原因：**", *[f"- {p}" for p in problems]]
