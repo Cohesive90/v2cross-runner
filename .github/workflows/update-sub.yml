@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 concurrency:
   group: update-sub
@@ -141,21 +142,22 @@ jobs:
         run: |
           curl -sS "https://purge.jsdelivr.net/gh/Cohesive90/v2cross-runner@encrypted/clash-fast.yaml.age" || true
 
-      - name: Notify via Server酱 (anomalies only)
+      - name: Notify on anomalies (DingTalk Issue + Server酱)
         env:
           SERVERCHAN_KEY: ${{ secrets.SERVERCHAN_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
         run: |
           python3 - <<'PY'
           import json, os, urllib.parse, urllib.request
           from pathlib import Path
 
           key = os.environ.get("SERVERCHAN_KEY", "").strip()
+          token = os.environ.get("GITHUB_TOKEN", "").strip()
+          repo = os.environ.get("REPO", "")
           status_path = Path("/tmp/previous-data/status.json")
           prev_path = Path("/tmp/prev-status.json")
 
-          if not key:
-              print("SERVERCHAN_KEY not set, skip notify")
-              raise SystemExit(0)
           if not status_path.exists():
               print("status.json missing, skip notify")
               raise SystemExit(0)
@@ -199,15 +201,41 @@ jobs:
               "订阅：https://cdn.jsdelivr.net/gh/Cohesive90/v2cross-runner@encrypted/clash-fast.yaml.age",
           ])
 
-          data = urllib.parse.urlencode({"title": title, "desp": desp}).encode()
-          req = urllib.request.Request(
-              f"https://sctapi.ftqq.com/{key}.send",
-              data=data,
-              headers={"Content-Type": "application/x-www-form-urlencoded"},
-          )
-          try:
-              with urllib.request.urlopen(req, timeout=20) as resp:
-                  print(resp.read().decode())
-          except Exception as exc:  # noqa: BLE001
-              print(f"notify error: {exc}")
+          # 通道 1：钉钉（通过创建 Issue 触发 GitHub Webhook → 钉钉 GitHub 机器人）
+          if token and repo:
+              issue_title = title + f"（{updated}）"
+              payload = json.dumps({"title": issue_title, "body": desp}).encode("utf-8")
+              req = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}/issues",
+                  data=payload,
+                  headers={
+                      "Authorization": f"Bearer {token}",
+                      "Accept": "application/vnd.github+json",
+                      "Content-Type": "application/json",
+                  },
+                  method="POST",
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as resp:
+                      print("DingTalk(Issue) notify:", resp.status)
+              except Exception as exc:  # noqa: BLE001
+                  print(f"DingTalk(Issue) notify error: {exc}")
+          else:
+              print("GITHUB_TOKEN/REPO missing, skip DingTalk notify")
+
+          # 通道 2：Server酱（微信）
+          if key:
+              data = urllib.parse.urlencode({"title": title, "desp": desp}).encode()
+              req = urllib.request.Request(
+                  f"https://sctapi.ftqq.com/{key}.send",
+                  data=data,
+                  headers={"Content-Type": "application/x-www-form-urlencoded"},
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as resp:
+                      print("Server酱 notify:", resp.read().decode())
+              except Exception as exc:  # noqa: BLE001
+                  print(f"Server酱 notify error: {exc}")
+          else:
+              print("SERVERCHAN_KEY not set, skip Server酱 notify")
           PY
