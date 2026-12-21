@@ -67,22 +67,24 @@ jobs:
           tar -xzf /tmp/subs-check.tar.gz -C /tmp/subs-check
           chmod +x /tmp/subs-check/subs-check
 
+      - name: Restore previous fast subscription
+        run: |
+          # 上一轮存活节点基线：update.py 会把它并入本轮全量表一起重筛。
+          mkdir -p /tmp/source/previous
+          if [ -f /tmp/previous-data/clash-fast.yaml ]; then
+            cp /tmp/previous-data/clash-fast.yaml /tmp/source/previous/clash-fast.yaml
+          fi
+          if [ -f /tmp/previous-data/status.json ]; then
+            cp /tmp/previous-data/status.json /tmp/prev-status.json
+          fi
+
       - name: Fetch and merge all sources
         working-directory: /tmp/source
         env:
           MIHOMO_BIN: /tmp/mihomo
         run: python scripts/update.py
 
-      - name: Restore previous fast subscription
-        run: |
-          if [ -f /tmp/previous-data/clash-fast.yaml ]; then
-            cp /tmp/previous-data/clash-fast.yaml /tmp/source/public/clash-fast.yaml
-          fi
-          if [ -f /tmp/previous-data/status.json ]; then
-            cp /tmp/previous-data/status.json /tmp/prev-status.json
-          fi
-
-      - name: Speed test (min 10 MB/s)
+      - name: Basic connectivity check (no speed / YouTube gate)
         working-directory: /tmp/source
         continue-on-error: true
         env:
@@ -105,12 +107,14 @@ jobs:
               'total_sources': source.get('total_sources'),
               'ok_sources': source.get('ok_sources'),
               'final_proxies': source.get('final_proxies'),
+              'previous_alive_baseline': source.get('previous_alive_baseline'),
+              'previous_alive_merged': source.get('previous_alive_merged'),
               'fast_status': fast.get('status'),
               'fast_proxies': fast.get('fast'),
-              'fast_min_speed_kbps': fast.get('min_speed_kbps'),
-              'fast_youtube_test_url': fast.get('youtube_test_url'),
+              'fast_alive_test_url': fast.get('alive_test_url'),
               'fast_connectivity_mode': fast.get('connectivity_mode'),
-              'fast_youtube_pass': fast.get('youtube_pass'),
+              'fast_speed_filter': fast.get('speed_filter'),
+              'fast_alive_pass': fast.get('alive_pass'),
               'fast_checked_utc': fast.get('checked_utc'),
           }
           Path('status.json').write_text(json.dumps(status, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -197,13 +201,13 @@ jobs:
               "**节点统计：**",
               f"- 来源成功：{ok_sources}/{total_sources}",
               f"- 抓取解析：{src.get('parsed_total', '?')} 个",
+              f"- 上一轮存活并入：{src.get('previous_alive_merged', '?')} 个（基线 {src.get('previous_alive_baseline', '?')}）",
               f"- 去重后：{src.get('unique_before_validation', '?')} 个",
               f"- 校验剔除：{src.get('validation_removed', '?')} 个",
               f"- 合并去重后：{src.get('merged_proxies', '?')} 个",
-              f"- 筛选后保留：{cur_fast} 个",
-              f"- 最低速度：{s.get('fast_min_speed_kbps', '?')} kB/s",
-              f"- YouTube 通过：{s.get('fast_youtube_pass', '?')} 个",
+              f"- 连通筛选后保留：{cur_fast} 个",
               f"- 连通模式：{s.get('fast_connectivity_mode', '?')}",
+              f"- 速度门槛：{s.get('fast_speed_filter', '?')}",
               f"- 更新时间：{updated}",
           ]
           if problems:
