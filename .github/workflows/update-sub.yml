@@ -141,3 +141,10 @@ jobs:
           git add -A
           git commit -q -m "Update encrypted subscriptions $(date -u +%Y-%m-%dT%H:%M:%SZ)"
           git push --force "https://x-access-token:${GITHUB_TOKEN}@github.com/Cohesive90/v2cross-runner.git" HEAD:refs/heads/subscriptions
+
+      - name: Purge encrypted subscription cache
+        continue-on-error: true
+        run: |
+          curl -sS "https://purge.jsdelivr.net/gh/Cohesive90/v2cross-runner@subscriptions/clash.yaml.age" || true
+          curl -sS "https://purge.jsdelivr.net/gh/Cohesive90/v2cross-runner@subscriptions/clash-fast.yaml.age" || true
+          curl -sS "https://purge.jsdelivr.net/gh/Cohesive90/v2cross-runner@subscriptions/sub.txt.age" || true
