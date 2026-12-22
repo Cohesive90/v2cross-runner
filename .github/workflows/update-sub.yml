@@ -2,7 +2,7 @@ name: update-sub
 
 on:
   schedule:
-    - cron: "17 */6 * * *"
+    - cron: "17 */2 * * *"
   workflow_dispatch:
 
 permissions:
@@ -52,9 +52,23 @@ jobs:
       - name: Install dependencies
         run: pip install cryptography pyyaml
 
+      - name: Download mihomo
+        run: |
+          curl -L -o /tmp/mihomo.gz https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-linux-amd64-compatible-v1.19.35.gz
+          gzip -d /tmp/mihomo.gz
+          chmod +x /tmp/mihomo
+
+      - name: Download subs-check
+        continue-on-error: true
+        run: |
+          curl -L -o /tmp/subs-check.tar.gz https://github.com/beck-8/subs-check/releases/download/v1.6.6/subs-check_Linux_x86_64.tar.gz
+          mkdir -p /tmp/subs-check
+          tar -xzf /tmp/subs-check.tar.gz -C /tmp/subs-check
+          chmod +x /tmp/subs-check/subs-check
+
       - name: Restore previous baseline and health ledger
         run: |
-          # 上一轮订阅作为基线并入；当前无存活探测，并入的旧节点不做重筛。
+          # 上一轮存活节点作为基线并入；随本轮全量表一起重筛。
           mkdir -p /tmp/source/previous
           if [ -f /tmp/previous-data/clash-fast.yaml ]; then
             cp /tmp/previous-data/clash-fast.yaml /tmp/source/previous/clash-fast.yaml
@@ -68,9 +82,18 @@ jobs:
             cp /tmp/previous-data/source-health.json /tmp/source/build/source-health.json
           fi
 
-      - name: Fetch and merge sources (no alive screening)
+      - name: Fetch and merge all sources
         working-directory: /tmp/source
+        env:
+          MIHOMO_BIN: /tmp/mihomo
         run: python scripts/update.py
+
+      - name: Alive-only check (204 connectivity, no unlock/speed gate)
+        working-directory: /tmp/source
+        continue-on-error: true
+        env:
+          MIHOMO_BIN: /tmp/mihomo
+        run: python scripts/speedtest.py /tmp/subs-check/subs-check build/all.yaml public/clash-fast.yaml
 
       - name: Publish to private data repo
         run: |
